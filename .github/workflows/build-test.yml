@@ -1,0 +1,178 @@
+name: Build Svyaz Test
+
+on:
+  push:
+    branches:
+      - ci/setup
+      - experimental
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: svyaz-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Free disk space
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf /usr/local/lib/android/sdk/ndk
+          df -h
+
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout submodules
+        run: |
+          git submodule update --init --recursive --depth 1 --jobs 4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK components
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
+
+      - name: Configure experimental build
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.TEST_GOOGLE_SERVICES_JSON }}
+          KEYSTORE_BASE64: ${{ secrets.TEST_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.TEST_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+
+          mkdir -p "$HOME/.gradle"
+
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode \
+            > "$RUNNER_TEMP/svyaz-test.keystore"
+
+          printf '%s' "$GOOGLE_SERVICES_JSON" \
+            > TMessagesProj_AppStandalone/google-services.json
+
+          cat > "$HOME/.gradle/gradle.properties" <<EOF
+          APP_PACKAGE=org.svyaz.messenger.test
+          RELEASE_STORE_FILE=$RUNNER_TEMP/svyaz-test.keystore
+          RELEASE_KEY_ALIAS=svyaztest
+          RELEASE_KEY_PASSWORD=$KEYSTORE_PASSWORD
+          RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD
+          org.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          EOF
+
+          python3 <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          api_id = os.environ["TELEGRAM_API_ID"]
+          api_hash = os.environ["TELEGRAM_API_HASH"]
+
+          assert api_id.isdigit()
+          assert re.fullmatch(r"[a-fA-F0-9]{32}", api_hash)
+
+          path = Path(
+              "TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java"
+          )
+          text = path.read_text(encoding="utf-8")
+          text, n1 = re.subn(
+              r'public static int APP_ID = \d+;',
+              f'public static int APP_ID = {api_id};',
+              text
+          )
+          text, n2 = re.subn(
+              r'public static String APP_HASH = "[^"]*";',
+              f'public static String APP_HASH = "{api_hash}";',
+              text
+          )
+          assert n1 == n2 == 1
+          path.write_text(text, encoding="utf-8")
+
+          for folder in ["values", "values-ru"]:
+              path = Path(
+                  f"TMessagesProj/src/main/res/{folder}/strings.xml"
+              )
+              text = path.read_text(encoding="utf-8")
+              text = re.sub(
+                  r'(<string name="AppName">).*?(</string>)',
+                  r'\g<1>Svyaz Test\g<2>',
+                  text
+              )
+              path.write_text(text, encoding="utf-8")
+          PY
+
+          sed -i 's/abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"/abiFilters "arm64-v8a"/' \
+            TMessagesProj_AppStandalone/build.gradle
+
+          sed -i '/^[[:space:]]*defaultConfig {/a\        ndk { abiFilters "arm64-v8a" }' \
+            TMessagesProj/build.gradle
+
+          chmod +x gradlew
+
+      - name: Check signing configuration
+        run: |
+          ./gradlew :TMessagesProj_AppStandalone:signingReport \
+            --no-daemon
+
+      - name: Build APK
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: 2
+        run: |
+          df -h
+          ./gradlew \
+            :TMessagesProj_AppStandalone:assembleAfatStandalone \
+            --max-workers=2 \
+            --no-daemon \
+            --stacktrace
+
+      - name: Prepare and verify APK
+        run: |
+          mkdir -p artifacts
+
+          APK=$(find TMessagesProj_AppStandalone/build/outputs/apk \
+            -type f -name '*.apk' -print -quit)
+
+          test -n "$APK"
+          cp "$APK" artifacts/Svyaz-Test.apk
+
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify \
+            --verbose --print-certs artifacts/Svyaz-Test.apk
+
+          cd artifacts
+          sha256sum Svyaz-Test.apk > SHA256SUMS.txt
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Svyaz-Test
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Disk usage
+        if: always()
+        run: df -h
+
