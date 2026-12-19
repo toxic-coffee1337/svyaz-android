@@ -44,6 +44,8 @@ public:
     };
 
     static const TLSHello &getDefault();
+    static TLSHello getFirefoxAndroidDefault();
+    static TLSHello getAndroidOkHttpDefault();
 
     uint32_t writeToBuffer(uint8_t *data);
 

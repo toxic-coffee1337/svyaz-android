@@ -388,3 +388,115 @@ void TLSHello::writeOp(const TLSHello::Op &op, uint8_t *data, uint32_t &offset) 
         }
     }
 }
+
+// Ported from ZaStoGram, GPL-2.0-or-later.
+// Source commit: 40b18368b0257978967f579d546f328322c0b64a
+TLSHello TLSHello::getAndroidOkHttpDefault() {
+    TLSHello res;
+    res.ops = {
+            Op::string("\x16\x03\x01", 3),
+            Op::begin_scope(),
+            Op::string("\x01\x00", 2),
+            Op::begin_scope(),
+            Op::string("\x03\x03", 2),
+            Op::zero(32),
+            Op::string("\x20", 1),
+            Op::random(32),
+            Op::string("\x00\x20", 2),
+            Op::grease(0),
+            Op::string("\x13\x01\x13\x02\x13\x03\xc0\x2b\xc0\x2f\xc0\x2c\xc0\x30\xcc\xa9\xcc\xa8\xc0\x13\xc0\x14\x00\x9c\x00\x9d\x00\x2f\x00\x35\x01\x00", 32),
+            Op::begin_scope(),
+            Op::grease(2),
+            Op::string("\x00\x00", 2),
+            Op::string("\x00\x00", 2),
+            Op::begin_scope(),
+            Op::begin_scope(),
+            Op::string("\x00", 1),
+            Op::begin_scope(),
+            Op::domain(),
+            Op::end_scope(),
+            Op::end_scope(),
+            Op::end_scope(),
+            Op::string("\x00\x0a\x00\x0a\x00\x08", 6),
+            Op::grease(4),
+            Op::string("\x00\x1d\x00\x17\x00\x18", 6),
+            Op::string("\x00\x0b\x00\x02\x01\x00", 6),
+            Op::string("\x00\x0d\x00\x0e\x00\x0c\x04\x03\x05\x03\x04\x01\x05\x01\x02\x01\x02\x03", 18),
+            Op::string("\x00\x10\x00\x0e\x00\x0c\x02\x68\x32\x08\x68\x74\x74\x70\x2f\x31\x2e\x31", 18),
+            Op::string("\x00\x2b\x00\x07\x06", 5),
+            Op::grease(6),
+            Op::string("\x03\x04\x03\x03", 4),
+            Op::string("\x00\x2d\x00\x02\x01\x01", 6),
+            Op::string("\x00\x33\x00\x26\x00\x24\x00\x1d\x00\x20", 10),
+            Op::K(),
+            Op::grease(3),
+            Op::string("\x00\x01\x00", 3),
+            Op::P(),
+            Op::end_scope(),
+            Op::end_scope(),
+            Op::end_scope()
+    };
+    return res;
+}
+
+
+// Ported from ZaStoGram, GPL-2.0-or-later.
+// Source commit: 40b18368b0257978967f579d546f328322c0b64a
+TLSHello TLSHello::getFirefoxAndroidDefault() {
+    TLSHello res;
+    res.ops = {
+            Op::string("\x16\x03\x01", 3),
+            Op::begin_scope(),
+            Op::string("\x01\x00", 2),
+            Op::begin_scope(),
+            Op::string("\x03\x03", 2),
+            Op::zero(32),
+            Op::string("\x20", 1),
+            Op::random(32),
+            Op::string("\x00\x22", 2),
+            Op::string("\x13\x01\x13\x03\x13\x02\xc0\x2b\xc0\x2f\xcc\xa9\xcc\xa8\xc0\x2c\xc0\x30\xc0\x0a\xc0\x09\xc0\x13\xc0\x14\x00\x9c\x00\x9d\x00\x2f\x00\x35", 34),
+            Op::string("\x01\x00", 2),
+            Op::begin_scope(),
+            Op::string("\x00\x00", 2),
+            Op::begin_scope(),
+            Op::begin_scope(),
+            Op::string("\x00", 1),
+            Op::begin_scope(),
+            Op::domain(),
+            Op::end_scope(),
+            Op::end_scope(),
+            Op::end_scope(),
+            Op::string("\x00\x17\x00\x00", 4),
+            Op::string("\xff\x01\x00\x01\x00", 5),
+            Op::string("\x00\x0a\x00\x10\x00\x0e\x11\xec\x00\x1d\x00\x17\x00\x18\x00\x19\x01\x00\x01\x01", 20),
+            Op::string("\x00\x0b\x00\x02\x01\x00", 6),
+            Op::string("\x00\x10\x00\x0e\x00\x0c\x02\x68\x32\x08\x68\x74\x74\x70\x2f\x31\x2e\x31", 18),
+            Op::string("\x00\x05\x00\x05\x01\x00\x00\x00\x00", 9),
+            Op::string("\x00\x22\x00\x0a\x00\x08\x04\x03\x05\x03\x06\x03\x02\x03", 14),
+            Op::string("\x00\x33\x05\x2f\x05\x2d", 6),
+            Op::string("\x11\xec\x04\xc0", 4),
+            Op::M(),
+            Op::K(),
+            Op::string("\x00\x1d\x00\x20", 4),
+            Op::K(),
+            Op::string("\x00\x17\x00\x41", 4),
+            Op::random(65),
+            Op::string("\x00\x2b\x00\x05\x04\x03\x04\x03\x03", 9),
+            Op::string("\x00\x0d\x00\x18\x00\x16\x04\x03\x05\x03\x06\x03\x08\x04\x08\x05\x08\x06\x04\x01\x05\x01\x06\x01\x02\x03\x02\x01", 28),
+            Op::string("\x00\x2d\x00\x02\x01\x01", 6),
+            Op::string("\x00\x1c\x00\x02\x40\x01", 6),
+            Op::string("\x00\x1b\x00\x07\x06\x00\x01\x00\x02\x00\x03", 11),
+            Op::string("\xfe\x0d\x01\xb9", 4),
+            Op::string("\x00\x00\x01\x00\x01", 5),
+            Op::random(1),
+            Op::string("\x00\x20", 2),
+            Op::K(),
+            Op::string("\x01\x8f", 2),
+            Op::random(399),
+            Op::P(),
+            Op::end_scope(),
+            Op::end_scope(),
+            Op::end_scope()
+    };
+    return res;
+}
