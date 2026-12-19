@@ -44,9 +44,24 @@ ConnectionSocket::ConnectionSocket(int32_t instance) {
     outgoingByteStream = new ByteStream();
     lastEventTime = ConnectionsManager::getInstance(instanceNum).getCurrentTimeMonotonicMillis();
     eventObject = new EventObject(this, EventObjectTypeConnection);
+
+    clientHelloTimer = new Timer(instanceNum, [this] {
+        clientHelloPaused = false;
+
+        if (socketFd >= 0 && proxyAuthState == 11 &&
+            clientHelloOffset < clientHelloSize) {
+            adjustWriteOp();
+        }
+    });
+    clientHelloTimer->setTimeout(50, false);
 }
 
 ConnectionSocket::~ConnectionSocket() {
+    if (clientHelloTimer != nullptr) {
+        clientHelloTimer->stop();
+        delete clientHelloTimer;
+        clientHelloTimer = nullptr;
+    }
     if (outgoingByteStream != nullptr) {
         delete outgoingByteStream;
         outgoingByteStream = nullptr;
@@ -258,6 +273,13 @@ int32_t ConnectionSocket::checkSocketError(int32_t *error) {
 }
 
 void ConnectionSocket::closeSocket(int32_t reason, int32_t error) {
+    if (clientHelloTimer != nullptr) {
+        clientHelloTimer->stop();
+    }
+    clientHelloSize = 0;
+    clientHelloOffset = 0;
+    clientHelloPaused = false;
+    clientHelloDelayUsed = false;
     lastEventTime = ConnectionsManager::getInstance(instanceNum).getCurrentTimeMonotonicMillis();
     ConnectionsManager::getInstance(instanceNum).detachConnection(this);
     if (socketFd >= 0) {
@@ -306,6 +328,10 @@ void ConnectionSocket::onEvent(uint32_t events) {
                     buffer->limit((uint32_t) readCount);
                     lastEventTime = ConnectionsManager::getInstance(instanceNum).getCurrentTimeMonotonicMillis();
                     if (proxyAuthState == 11) {
+                        if (clientHelloOffset < clientHelloSize) {
+                            closeSocket(1, -1);
+                            return;
+                        }
                         if (LOGS_ENABLED) DEBUG_D("connection(%p) TLS received %d", this, (int) readCount);
                         size_t newBytesRead = bytesRead + readCount;
                         if (newBytesRead > 64 * 1024) {
@@ -525,12 +551,70 @@ void ConnectionSocket::onEvent(uint32_t events) {
 
                         memcpy(tempBuffer->bytes + 11, tempBuffer->bytes + 64 * 1024, 32);
                         bytesRead = 0;
+                        clientHelloSize = size;
+                        clientHelloOffset = 0;
+                        clientHelloPaused = false;
+                        clientHelloDelayUsed = false;
+                    }
 
-                        if (send(socketFd, tempBuffer->bytes, size, 0) < 0) {
-                            if (LOGS_ENABLED) DEBUG_E("connection(%p) send failed", this);
-                            closeSocket(1, -1);
-                            return;
+                    if (proxyAuthState == 11 &&
+                        clientHelloOffset < clientHelloSize &&
+                        !clientHelloPaused) {
+
+                        const uint32_t firstPart =
+                            std::min<uint32_t>(256, clientHelloSize);
+
+                        while (clientHelloOffset < clientHelloSize) {
+                            if (!clientHelloDelayUsed &&
+                                clientHelloOffset == firstPart &&
+                                firstPart < clientHelloSize) {
+
+                                clientHelloDelayUsed = true;
+                                clientHelloPaused = true;
+
+                                clientHelloTimer->start();
+                                adjustWriteOp();
+                                return;
+                            }
+
+                            uint32_t target = clientHelloOffset < firstPart
+                                ? firstPart : clientHelloSize;
+
+                            ssize_t sent = send(
+                                socketFd,
+                                tempBuffer->bytes + clientHelloOffset,
+                                target - clientHelloOffset,
+                                0
+                            );
+
+                            if (sent < 0) {
+                                if (errno == EINTR) {
+                                    continue;
+                                }
+
+                                if (errno == EAGAIN ||
+                                    errno == EWOULDBLOCK) {
+                                    adjustWriteOp();
+                                    return;
+                                }
+
+                                closeSocket(1, -1);
+                                return;
+                            }
+
+                            if (sent == 0) {
+                                closeSocket(1, -1);
+                                return;
+                            }
+
+                            clientHelloOffset +=
+                                static_cast<uint32_t>(sent);
+
+                            lastEventTime =
+                                ConnectionsManager::getInstance(instanceNum)
+                                    .getCurrentTimeMonotonicMillis();
                         }
+
                         adjustWriteOp();
                     }
                 } else {
@@ -685,7 +769,10 @@ void ConnectionSocket::adjustWriteOp() {
         return;
     }
     eventMask.events = EPOLLIN | EPOLLRDHUP | EPOLLERR | EPOLLET;
-    if (proxyAuthState == 0 && (outgoingByteStream->hasData() || !onConnectedSent) || proxyAuthState == 1 || proxyAuthState == 3 || proxyAuthState == 5 || proxyAuthState == 10) {
+    if (proxyAuthState == 0 && (outgoingByteStream->hasData() || !onConnectedSent) || proxyAuthState == 1 || proxyAuthState == 3 || proxyAuthState == 5 || proxyAuthState == 10 ||
+        (proxyAuthState == 11 &&
+         clientHelloOffset < clientHelloSize &&
+         !clientHelloPaused)) {
         eventMask.events |= EPOLLOUT;
     }
     eventMask.data.ptr = eventObject;

@@ -17,6 +17,7 @@ class NativeByteBuffer;
 class ConnectionsManager;
 class ByteStream;
 class EventObject;
+class Timer;
 class ByteArray;
 
 class ConnectionSocket {
@@ -81,6 +82,12 @@ private:
     int8_t tlsState = 0;
 
     uint8_t proxyAuthState;
+
+    Timer *clientHelloTimer = nullptr;
+    uint32_t clientHelloSize = 0;
+    uint32_t clientHelloOffset = 0;
+    bool clientHelloPaused = false;
+    bool clientHelloDelayUsed = false;
 
     int32_t checkSocketError(int32_t *error);
     void closeSocket(int32_t reason, int32_t error);
